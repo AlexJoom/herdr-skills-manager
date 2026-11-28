@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Skills",
+  "overlay": { "kind": "dialog", "width": 640 },
+  "palette": [
+    { "title": "Skills: my routine for this project", "command": "mod.open", "args": { "name": "skills-manager" }, "words": "skills routine run lint review security" }
+  ]
+}

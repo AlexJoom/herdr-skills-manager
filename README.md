@@ -1,0 +1,67 @@
+# Skills Manager for Herdr
+
+Keep one list of the skills you run on every project. For the project of the focused agent, see if each skill ran there before, and tell the agent to run it with one click.
+
+![Skills Manager](preview.png)
+
+## What it does
+
+- **My routine**: one global list of skills, the same for all projects. Add, remove and put them in order.
+- **Ran here?** For each skill, the dialog shows `ran 3d ago` or `never here` for the current project. It reads this from Claude Code's transcripts (`~/.claude/projects/…`): Skill tool calls and slash commands that you typed. It also counts the runs that this mod sent.
+- **Run**: sends the skill to the focused agent (`/plugin:skill` for Claude Code, a plain request for other agents). **Run the N not run here** sends all missing skills in one message.
+- No agent in the space? Run opens a new tab with Claude and the skill as its first message.
+- **Add a skill**: filter the installed skills (project `.claude/skills`, `~/.claude/skills`, `~/.agents/skills` and Claude Code plugin skills). You can also add a name that is not installed yet (for example a built-in skill).
+
+The project is the git repository of the agent's folder (or the folder itself).
+
+## Install
+
+Ask your Herdr agent: *"Add the Herdr mod at https://github.com/AlexJoom/herdr-skills-manager"*. Or by hand:
+
+```sh
+git clone https://github.com/AlexJoom/herdr-skills-manager
+cp -R herdr-skills-manager/mods/skills-manager ~/.config/herdr-app/mods/
+herdr-app check ~/.config/herdr-app/mods/skills-manager
+```
+
+Open it from the command palette (`Ctrl+Shift+P`): **Skills: my routine for this project**. Or bind a key in `~/.config/herdr-app/keys.json`:
+
+```json
+{ "global": { "ctrl-shift-k": "mod.open:skills-manager" } }
+```
+
+## Where data is kept
+
+`~/.config/herdr-skills-manager/routine.json`:
+
+```json
+{
+  "routine": ["modern-web-guidance:modern-web-guidance", "brooks-lint:brooks-sweep"],
+  "sent": { "/home/me/Projects/app": { "brooks-lint:brooks-sweep": "2026-11-28T19:00:00.000Z" } }
+}
+```
+
+You (or an agent) can edit the file. The dialog reads it each time it opens.
+
+## What it touches
+
+- **Programs**: `sh`, `grep`, `awk`, `sed` (to read skills and transcripts), `git rev-parse`, `mkdir`, and `hc send` (to type into the agent).
+- **Files**: reads `SKILL.md` files, `~/.claude/plugins/installed_plugins.json` and `~/.claude/projects/<project>*/*.jsonl`. Writes only `~/.config/herdr-skills-manager/routine.json`.
+- **Network**: none.
+
+## Limits
+
+- Run history comes from Claude Code transcripts only. Runs in other agents (Codex, pi) show only if this mod sent them.
+- If Claude Code deletes old transcripts (`cleanupPeriodDays`), older runs disappear from the history.
+- A typed slash command is matched by its short name, so two plugins with the same skill name share history.
+- Spaces on other machines work: the reads run on that machine.
+
+## Develop
+
+```sh
+npm test
+```
+
+`mods/skills-manager/logic.js` has the pure logic and the shell scripts; `test/` checks them with `node --test`.
+
+MIT licensed.

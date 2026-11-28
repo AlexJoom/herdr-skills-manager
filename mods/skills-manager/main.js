@@ -1,0 +1,301 @@
+// Skills manager: your own list of skills to run on every project ("routine"), whether each
+// one ever ran in the project of the focused agent, and one click to make that agent run it.
+//
+// Opened as a dialog (`mod.open {name: "skills-manager"}`, or the palette entry). The routine
+// is one JSON file for every project: ~/.config/herdr-skills-manager/routine.json.
+// "Ran here" comes from Claude Code's transcripts for the project (Skill tool calls and
+// typed slash commands), plus the runs this mod sent.
+
+import { View, div } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import {
+  exec, hc, home, readTextFile, writeTextFile, run, theme, props, closeOverlay,
+  spaces, panes, agents, focused, notify, checking,
+} from "herdr";
+import {
+  normalizeConfig, serializeConfig, parseHistory, runsOf, ago, promptFor,
+  encodeProject, HISTORY_SCAN, SKILL_SCAN, parseSkills,
+} from "./logic.js";
+
+const DIR = () => `${home()}/.config/herdr-skills-manager`;
+const FILE = () => `${DIR()}/routine.json`;
+const LIST_MAX = 60;
+
+// The agent the buttons talk to: the focused one, else the first in the focused tab, then space.
+function targetAgent() {
+  const all = agents(), f = focused();
+  return all.find((a) => a.focused)
+    ?? (f ? all.find((a) => a.tab === f.tab) ?? all.find((a) => a.space === f.space) : null)
+    ?? null;
+}
+
+function contextOf(agent) {
+  const f = focused();
+  const pane = agent ? panes().find((p) => p.pane === agent.pane) : f?.pane ? panes().find((p) => p.pane === f.pane) : null;
+  const spaceId = agent?.space ?? f?.space;
+  const space = spaces().find((s) => s.id === spaceId);
+  return { cwd: pane?.cwd || f?.cwd || space?.folder || null, machine: space?.machine ?? null };
+}
+
+async function projectRoot(cwd, on) {
+  if (!cwd) return null;
+  const r = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
+  return r?.code === 0 ? r.stdout.trim() : cwd;
+}
+
+async function installedSkills(root, on) {
+  const h = on ? (await exec("sh", ["-c", 'printf %s "$HOME"'], { on }).catch(() => null))?.stdout.trim() || home() : home();
+  const pairs = [];
+  if (root && root !== h) pairs.push(["", `${root}/.claude/skills`]);
+  pairs.push(["", `${h}/.claude/skills`], ["", `${h}/.agents/skills`]);
+  const raw = await readTextFile(`${h}/.claude/plugins/installed_plugins.json`, { on }).catch(() => null);
+  try {
+    for (const [id, list] of Object.entries(JSON.parse(raw ?? "{}").plugins ?? {})) {
+      const plugin = id.split("@")[0];
+      for (const p of list) if (p?.installPath) pairs.push([`${plugin}:`, `${p.installPath}/skills`]);
+    }
+  } catch { /* no plugins file */ }
+  const r = await exec("sh", ["-c", SKILL_SCAN, "skills", ...pairs.flat()], { on });
+  return parseSkills(r.stdout, (pre, path) => (pre ? "Plugin" : root && path.startsWith(`${root}/`) ? "Project" : "User"));
+}
+
+async function history(root, on) {
+  const h = on ? (await exec("sh", ["-c", 'printf %s "$HOME"'], { on }).catch(() => null))?.stdout.trim() || home() : home();
+  const r = await exec("sh", ["-c", HISTORY_SCAN, "history", root, `${h}/.claude/projects`, encodeProject(root)], { on, timeout: 60000 });
+  return parseHistory(r.stdout);
+}
+
+export default class SkillsManager extends View {
+  init(_props, cx) {
+    this.handle = cx.focus_handle();
+    this.config = { routine: [], sent: {} };
+    this.configText = null;
+    this.skills = [];
+    this.history = new Map();
+    this.root = null;
+    this.machine = null;
+    this.loading = false;
+    this.error = null;
+    this.input = InputState.new({ placeholder: "Add a skill: type to filter installed skills…" });
+    this.input.on("change", (_e, cx) => cx.notify());
+    this.input.on("submit", (_e, cx) => {
+      const pick = this.candidates()[0]?.name ?? this.input.value().trim();
+      if (pick) this.add(pick, cx);
+    });
+    this.input.focus();
+    if (checking()) return;
+    this.load(cx);
+  }
+
+  load(cx) {
+    if (this.loading) return;
+    this.loading = true;
+    this.error = null;
+    const agent = targetAgent(), { cwd, machine } = contextOf(agent);
+    cx.spawn(async (cx) => {
+      try {
+        await this.readConfig();
+        this.machine = machine;
+        this.root = await projectRoot(cwd, machine);
+        const [skills, hist] = await Promise.all([
+          installedSkills(this.root, machine).catch((e) => { this.error = `Cannot list skills: ${e?.message ?? e}`; return this.skills; }),
+          this.root ? history(this.root, machine).catch((e) => { this.error = `Cannot read history: ${e?.message ?? e}`; return new Map(); }) : new Map(),
+        ]);
+        this.skills = skills;
+        this.history = hist;
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      } finally {
+        this.loading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  async readConfig() {
+    this.configText = await readTextFile(FILE()).catch(() => null);
+    this.config = normalizeConfig(this.configText);
+  }
+
+  // Applies `change` to the newest file and saves it; one retry if another copy wrote first.
+  save(change, cx) {
+    change(this.config);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          if (this.configText === null) await exec("mkdir", ["-p", DIR()]);
+          const next = serializeConfig(this.config);
+          await writeTextFile(FILE(), next, this.configText);
+          this.configText = next;
+          return;
+        } catch (e) {
+          if (attempt === 1) { this.error = `Cannot save ${FILE()}: ${e?.message ?? e}`; cx.notify(); return; }
+          await this.readConfig();
+          change(this.config);
+        }
+      }
+    });
+  }
+
+  add(name, cx) {
+    this.input.set_value("");
+    this.save((c) => { if (!c.routine.includes(name)) c.routine.push(name); }, cx);
+  }
+
+  remove(name, cx) {
+    this.save((c) => { c.routine = c.routine.filter((n) => n !== name); }, cx);
+  }
+
+  move(name, by, cx) {
+    this.save((c) => {
+      const i = c.routine.indexOf(name), j = i + by;
+      if (i < 0 || j < 0 || j >= c.routine.length) return;
+      [c.routine[i], c.routine[j]] = [c.routine[j], c.routine[i]];
+    }, cx);
+  }
+
+  runSkills(names, cx) {
+    if (names.length === 0) return;
+    const agent = targetAgent(), root = this.root;
+    const text = promptFor(names, agent?.app ?? agent?.program?.name);
+    const mark = () => this.save((c) => {
+      if (!root) return;
+      const at = new Date().toISOString();
+      c.sent[root] = { ...(c.sent[root] ?? {}) };
+      for (const n of names) c.sent[root][n] = at;
+    }, cx);
+    if (!agent) {
+      const { cwd } = contextOf(null);
+      run("tab.new", { name: names.length === 1 ? names[0].split(":").pop() : "skills", argv: ["claude"], task: text, ...(cwd ? { folder: cwd } : {}) });
+      mark();
+      closeOverlay(props()?.overlay);
+      return;
+    }
+    if (agent.status === "blocked") {
+      notify({ title: "Agent is waiting for you", body: "Answer its question first, then run the skill.", level: "warning" });
+      return;
+    }
+    mark();
+    cx.spawn(async (cx) => {
+      const r = await hc(["send", agent.address, text]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+      if (r.code !== 0) {
+        this.error = `Send failed: ${(r.stderr || r.stdout || "").trim()}`;
+        cx.notify();
+        return;
+      }
+      notify({ title: `Sent to ${agent.tab_name || agent.program?.name || agent.address}`, body: text, level: "success", timeout: 4000 });
+      closeOverlay(props()?.overlay);
+      run("agent.focus", { terminal: agent.address });
+    });
+  }
+
+  candidates() {
+    const q = this.input.value().trim().toLowerCase();
+    const inRoutine = new Set(this.config.routine);
+    return this.skills
+      .filter((s) => !inRoutine.has(s.name))
+      .filter((s) => !q || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q))
+      .slice(0, LIST_MAX);
+  }
+
+  routineRow(t, name, i, runs) {
+    const skill = this.skills.find((s) => s.name === name);
+    const last = ago(runs.last);
+    const badge = !this.root ? null
+      : last ? { text: `ran ${last}`, color: t.done, tip: `${runs.count} use${runs.count === 1 ? "" : "s"} in this project` }
+      : { text: "never here", color: t.blocked, tip: "No run found in this project's Claude Code history" };
+    const btn = (id, label, tip, onClick, strong) => div().id(id).flex_none().h(24).px(10).flex().items_center().rounded(6)
+      .text_size(12).cursor_pointer().tooltip(tip)
+      .bg(strong ? t.solid : t.background).text_color(strong ? t.solid_foreground : t.muted)
+      .border_1().border_color(strong ? t.solid : t.border)
+      .hover((s) => (strong ? s.opacity(0.85) : s.bg(t.hover).text_color(t.foreground)))
+      .on_click((_e, cx) => onClick(cx)).child(label);
+    return h_flex().id(`r-${i}`).flex_none().px(10).py(6).gap(10).items_center().rounded(7).hover((s) => s.bg(t.hover))
+      .child(v_flex().id(`rt-${i}`).flex_1().min_w(0).gap(1).when(Boolean(skill?.description), (el) => el.tooltip(skill.description))
+        .child(h_flex().gap(6).items_center().min_w(0)
+          .child(div().truncate().text_color(t.foreground).child(name))
+          .when(!skill && this.skills.length > 0, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim)
+            .px(5).rounded(4).border_1().border_color(t.border).child("not installed"))))
+        .when(Boolean(skill?.description), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(skill.description))))
+      .when(Boolean(badge), (el) => el.child(div().id(`rb-${i}`).flex_none().text_size(11).text_color(badge.color).tooltip(badge.tip).child(badge.text)))
+      .child(h_flex().flex_none().gap(2)
+        .child(div().id(`ru-${i}`).w(18).text_center().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .tooltip("Move up").on_click((_e, cx) => this.move(name, -1, cx)).child("↑"))
+        .child(div().id(`rd-${i}`).w(18).text_center().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .tooltip("Move down").on_click((_e, cx) => this.move(name, 1, cx)).child("↓"))
+        .child(div().id(`rx-${i}`).w(18).text_center().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.ansi1))
+          .tooltip("Remove from my routine").on_click((_e, cx) => this.remove(name, cx)).child("×")))
+      .child(btn(`rr-${i}`, "Run", "Ask the agent to run this skill now", (cx) => this.runSkills([name], cx), true));
+  }
+
+  render(cx) {
+    const t = theme();
+    const agent = targetAgent();
+    const sent = (this.root && this.config.sent[this.root]) || {};
+    const routine = this.config.routine.map((name) => ({ name, runs: runsOf(name, this.history, sent[name]) }));
+    const missing = routine.filter((r) => !r.runs.last).map((r) => r.name);
+    const q = this.input.value().trim();
+    const cands = this.candidates();
+    const project = this.root ? this.root.split("/").pop() : "no project";
+    const target = agent ? `→ ${agent.program?.name ?? "agent"} in ${agent.pane_name || agent.space_name}` : "→ new Claude tab";
+
+    const header = h_flex().h(44).flex_none().px(14).gap(10).items_center().border_b(1).border_color(t.border)
+      .child(div().font_semibold().child("Skills"))
+      .child(div().id("proj").text_color(t.muted).truncate().tooltip(this.root ?? "No folder").child(project))
+      .child(div().flex_1())
+      .child(div().id("target").flex_none().text_size(11).text_color(t.dim)
+        .tooltip(agent ? `Sends to terminal ${agent.address} (${agent.title})` : "No agent in this space: a new tab starts Claude with the skill").child(target))
+      .child(div().id("reload").flex_none().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+        .tooltip("Read again").on_click((_e, cx) => this.load(cx)).child(this.loading ? "…" : "⟳"));
+
+    const routineHead = h_flex().flex_none().px(14).pt(10).pb(4).gap(8).items_center()
+      .child(div().text_size(11).font_semibold().text_color(t.muted).child("MY ROUTINE"))
+      .child(div().flex_1())
+      .when(missing.length > 0 && Boolean(this.root), (el) => el.child(div().id("run-missing").h(22).px(8).flex().items_center()
+        .rounded(6).text_size(11).cursor_pointer().text_color(t.foreground).border_1().border_color(t.border)
+        .hover((s) => s.bg(t.hover)).tooltip(missing.join(", "))
+        .on_click((_e, cx) => this.runSkills(missing, cx)).child(`Run the ${missing.length} not run here`)));
+
+    const routineList = v_flex().id("routine").flex_none().h(Math.min(310, Math.max(1, routine.length) * 62)).overflow_y_scrollbar().px(4).gap(1)
+      .children(routine.map((r, i) => this.routineRow(t, r.name, i, r.runs)))
+      .when(routine.length === 0, (el) => el.child(div().px(10).py(8).text_size(12).text_color(t.dim)
+        .child("Empty. Add the skills you run on every project below.")));
+
+    const addHead = div().flex_none().px(14).pt(12).pb(6).text_size(11).font_semibold().text_color(t.muted).child("ADD A SKILL");
+    const field = h_flex().flex_none().mx(14).h(30).px(8).items_center().rounded(6).border_1().border_color(t.input).bg(t.background)
+      .child(Input.new(this.input).flex_1().h_full().text_size(12.5).text_color(t.foreground));
+    const exact = q && (this.skills.some((s) => s.name === q) || this.config.routine.includes(q));
+    const addList = v_flex().id("cands").flex_1().min_h(0).overflow_y_scrollbar().p(4).mt(6)
+      .when(Boolean(q) && !exact, (el) => el.child(h_flex().id("add-typed").px(10).py(6).gap(8).rounded(7).cursor_pointer()
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.add(q, cx))
+        .child(div().text_color(t.accent).child("+"))
+        .child(div().text_color(t.foreground).child(`Add “${q}” by name`))
+        .child(div().text_size(11).text_color(t.dim).child("(built-in or not installed yet)"))))
+      .children(cands.map((s, i) => h_flex().id(`c-${i}`).flex_none().px(10).py(5).gap(9).items_center().rounded(7)
+        .cursor_pointer().hover((st) => st.bg(t.hover)).on_click((_e, cx) => this.add(s.name, cx))
+        .child(div().flex_none().text_color(t.accent).child("+"))
+        .child(v_flex().id(`ct-${i}`).flex_1().min_w(0).when(Boolean(s.description), (el) => el.tooltip(s.description))
+          .child(div().truncate().text_color(t.foreground).child(s.name))
+          .when(Boolean(s.description), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(s.description))))
+        .child(div().id(`cs-${i}`).flex_none().h(20).px(7).flex().items_center().rounded(10).text_size(10).text_color(t.muted)
+          .border_1().border_color(t.border).tooltip(s.path).child(s.scope))))
+      .when(cands.length === 0 && !q, (el) => el.child(div().p(8).text_size(12).text_color(t.dim)
+        .child(this.loading ? "Reading skills…" : "No other installed skills")));
+
+    return v_flex().id("skills-manager").track_focus(this.handle).w_full().h(560).min_h(0).text_color(t.foreground).text_size(13)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        closeOverlay(props()?.overlay);
+        cx.stop_propagation();
+      })
+      .child(header)
+      .when(Boolean(this.error), (el) => el.child(div().flex_none().px(14).pt(8).text_size(11).text_color(t.ansi1).child(this.error)))
+      .child(routineHead)
+      .child(routineList)
+      .child(div().flex_none().mt(8).h(1).bg(t.border))
+      .child(addHead)
+      .child(field)
+      .child(addList);
+  }
+}
