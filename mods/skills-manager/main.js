@@ -15,11 +15,11 @@ import {
 import {
   normalizeConfig, serializeConfig, parseHistory, runsOf, ago, promptFor,
   encodeProject, HISTORY_SCAN, SKILL_SCAN, parseSkills,
+  pluginOf, groupBy, moveInGroup, skillGroups,
 } from "./logic.js";
 
 const DIR = () => `${home()}/.config/herdr-skills-manager`;
 const FILE = () => `${DIR()}/routine.json`;
-const LIST_MAX = 60;
 
 // The agent the buttons talk to: the focused one, else the first in the focused tab, then space.
 function targetAgent() {
@@ -76,11 +76,13 @@ export default class SkillsManager extends View {
     this.machine = null;
     this.loading = false;
     this.error = null;
-    this.input = InputState.new({ placeholder: "Add a skill: type to filter installed skills…" });
+    // Which groups are open, per viewer: "r:<plugin>" in the routine, "a:<group>" in All skills.
+    try { this.open = new Set(JSON.parse(localStorage.getItem("open") ?? "[]")); } catch { this.open = new Set(); }
+    this.input = InputState.new({ placeholder: "Search all skills…" });
     this.input.on("change", (_e, cx) => cx.notify());
     this.input.on("submit", (_e, cx) => {
-      const pick = this.candidates()[0]?.name ?? this.input.value().trim();
-      if (pick) this.add(pick, cx);
+      const pick = this.matches().find((s) => !this.config.routine.includes(s.name))?.name ?? this.input.value().trim();
+      if (pick) { this.input.set_value(""); this.add([pick], cx); }
     });
     this.input.focus();
     if (checking()) return;
@@ -138,21 +140,22 @@ export default class SkillsManager extends View {
     });
   }
 
-  add(name, cx) {
-    this.input.set_value("");
-    this.save((c) => { if (!c.routine.includes(name)) c.routine.push(name); }, cx);
+  add(names, cx) {
+    this.save((c) => { for (const n of names) if (!c.routine.includes(n)) c.routine.push(n); }, cx);
   }
 
-  remove(name, cx) {
-    this.save((c) => { c.routine = c.routine.filter((n) => n !== name); }, cx);
+  remove(names, cx) {
+    this.save((c) => { c.routine = c.routine.filter((n) => !names.includes(n)); }, cx);
   }
 
   move(name, by, cx) {
-    this.save((c) => {
-      const i = c.routine.indexOf(name), j = i + by;
-      if (i < 0 || j < 0 || j >= c.routine.length) return;
-      [c.routine[i], c.routine[j]] = [c.routine[j], c.routine[i]];
-    }, cx);
+    this.save((c) => { c.routine = moveInGroup(c.routine, name, by); }, cx);
+  }
+
+  toggleOpen(key, cx) {
+    if (this.open.has(key)) this.open.delete(key); else this.open.add(key);
+    try { localStorage.setItem("open", JSON.stringify([...this.open])); } catch { /* per-viewer only */ }
+    cx.notify();
   }
 
   runSkills(names, cx) {
@@ -190,43 +193,109 @@ export default class SkillsManager extends View {
     });
   }
 
-  candidates() {
+  matches() {
     const q = this.input.value().trim().toLowerCase();
-    const inRoutine = new Set(this.config.routine);
-    return this.skills
-      .filter((s) => !inRoutine.has(s.name))
-      .filter((s) => !q || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q))
-      .slice(0, LIST_MAX);
+    return this.skills.filter((s) => !q || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q));
   }
 
-  routineRow(t, name, i, runs) {
-    const skill = this.skills.find((s) => s.name === name);
-    const last = ago(runs.last);
-    const badge = !this.root ? null
-      : last ? { text: `ran ${last}`, color: t.done, tip: `${runs.count} use${runs.count === 1 ? "" : "s"} in this project` }
-      : { text: "never here", color: t.blocked, tip: "No run found in this project's Claude Code history" };
-    const btn = (id, label, tip, onClick, strong) => div().id(id).flex_none().h(24).px(10).flex().items_center().rounded(6)
+  // --- small parts -------------------------------------------------------------------------
+
+  btn(t, id, label, tip, onClick, strong) {
+    return div().id(id).flex_none().h(24).px(10).flex().items_center().rounded(6)
       .text_size(12).cursor_pointer().tooltip(tip)
       .bg(strong ? t.solid : t.background).text_color(strong ? t.solid_foreground : t.muted)
       .border_1().border_color(strong ? t.solid : t.border)
       .hover((s) => (strong ? s.opacity(0.85) : s.bg(t.hover).text_color(t.foreground)))
-      .on_click((_e, cx) => onClick(cx)).child(label);
-    return h_flex().id(`r-${i}`).flex_none().px(10).py(6).gap(10).items_center().rounded(7).hover((s) => s.bg(t.hover))
-      .child(v_flex().id(`rt-${i}`).flex_1().min_w(0).gap(1).when(Boolean(skill?.description), (el) => el.tooltip(skill.description))
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); }).child(label);
+  }
+
+  icon(t, id, label, tip, onClick, hoverColor) {
+    return div().id(id).w(18).flex_none().text_center().text_color(t.dim).cursor_pointer()
+      .hover((s) => s.text_color(hoverColor ?? t.foreground)).tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); }).child(label);
+  }
+
+  chevron(t, open) {
+    return div().w(12).flex_none().text_size(10).text_color(t.dim).child(open ? "▾" : "▸");
+  }
+
+  badge(t, id, runs) {
+    if (!this.root) return null;
+    const last = ago(runs.last);
+    return last
+      ? div().id(id).flex_none().text_size(11).text_color(t.done).tooltip(`${runs.count} use${runs.count === 1 ? "" : "s"} in this project`).child(`ran ${last}`)
+      : div().id(id).flex_none().text_size(11).text_color(t.blocked).tooltip("No run found in this project's Claude Code history").child("never here");
+  }
+
+  // --- My routine --------------------------------------------------------------------------
+
+  routineRow(t, r, indent) {
+    const name = r.name, id = `r-${name}`;
+    const skill = this.skills.find((s) => s.name === name);
+    const shown = indent ? name.slice(name.indexOf(":") + 1) : name;
+    const b = this.badge(t, `${id}-b`, r.runs);
+    return h_flex().id(id).flex_none().pl(indent ? 32 : 10).pr(10).py(6).gap(10).items_center().rounded(7).hover((s) => s.bg(t.hover))
+      .child(v_flex().id(`${id}-t`).flex_1().min_w(0).gap(1).when(Boolean(skill?.description), (el) => el.tooltip(skill.description))
         .child(h_flex().gap(6).items_center().min_w(0)
-          .child(div().truncate().text_color(t.foreground).child(name))
+          .child(div().truncate().text_color(t.foreground).child(shown))
           .when(!skill && this.skills.length > 0, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim)
             .px(5).rounded(4).border_1().border_color(t.border).child("not installed"))))
         .when(Boolean(skill?.description), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(skill.description))))
-      .when(Boolean(badge), (el) => el.child(div().id(`rb-${i}`).flex_none().text_size(11).text_color(badge.color).tooltip(badge.tip).child(badge.text)))
+      .when(Boolean(b), (el) => el.child(b))
       .child(h_flex().flex_none().gap(2)
-        .child(div().id(`ru-${i}`).w(18).text_center().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-          .tooltip("Move up").on_click((_e, cx) => this.move(name, -1, cx)).child("↑"))
-        .child(div().id(`rd-${i}`).w(18).text_center().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-          .tooltip("Move down").on_click((_e, cx) => this.move(name, 1, cx)).child("↓"))
-        .child(div().id(`rx-${i}`).w(18).text_center().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.ansi1))
-          .tooltip("Remove from my routine").on_click((_e, cx) => this.remove(name, cx)).child("×")))
-      .child(btn(`rr-${i}`, "Run", "Ask the agent to run this skill now", (cx) => this.runSkills([name], cx), true));
+        .child(this.icon(t, `${id}-u`, "↑", "Move up", (cx) => this.move(name, -1, cx)))
+        .child(this.icon(t, `${id}-d`, "↓", "Move down", (cx) => this.move(name, 1, cx)))
+        .child(this.icon(t, `${id}-x`, "×", "Remove from my routine", (cx) => this.remove([name], cx), t.ansi1)))
+      .child(this.btn(t, `${id}-r`, "Run", "Ask the agent to run this skill now", (cx) => this.runSkills([name], cx), true));
+  }
+
+  routineGroup(t, g) {
+    const key = `r:${g.key}`, open = this.open.has(key), names = g.items.map((r) => r.name);
+    const missing = g.items.filter((r) => !r.runs.last).map((r) => r.name);
+    const status = !this.root ? null : missing.length
+      ? div().flex_none().text_size(11).text_color(t.blocked).child(`${missing.length} never here`)
+      : div().flex_none().text_size(11).text_color(t.done).child("all ran here");
+    const runNames = missing.length ? missing : names;
+    const head = h_flex().id(`rg-${g.key}`).flex_none().px(10).py(7).gap(8).items_center().rounded(7).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggleOpen(key, cx))
+      .child(this.chevron(t, open))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child(g.key))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(`${names.length} skills`))
+      .when(Boolean(status), (el) => el.child(status))
+      .child(this.icon(t, `rg-${g.key}-x`, "×", `Remove all ${names.length} from my routine`, (cx) => this.remove(names, cx), t.ansi1))
+      .child(this.btn(t, `rg-${g.key}-r`, missing.length && missing.length < names.length ? `Run ${missing.length}` : "Run",
+        `Run ${runNames.length === names.length ? "all of them" : "the ones not run here"}: ${runNames.join(", ")}`, (cx) => this.runSkills(runNames, cx), true));
+    return [head, ...(open ? g.items.map((r) => this.routineRow(t, r, true)) : [])];
+  }
+
+  // --- All skills --------------------------------------------------------------------------
+
+  allRow(t, s, inRoutine) {
+    const id = `a-${s.name}`, shown = pluginOf(s.name) ? s.name.slice(s.name.indexOf(":") + 1) : s.name;
+    return h_flex().id(id).flex_none().pl(32).pr(10).py(5).gap(9).items_center().rounded(7).hover((st) => st.bg(t.hover))
+      .child(v_flex().id(`${id}-t`).flex_1().min_w(0).when(Boolean(s.description), (el) => el.tooltip(s.description))
+        .child(div().truncate().text_color(t.foreground).child(shown))
+        .when(Boolean(s.description), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(s.description))))
+      .child(inRoutine
+        ? div().id(`${id}-on`).flex_none().h(24).px(9).flex().items_center().rounded(6).text_size(12).cursor_pointer()
+          .text_color(t.accent).border_1().border_color(t.accent).tooltip("In my routine. Click to remove.")
+          .hover((st) => st.text_color(t.ansi1).border_color(t.ansi1)).on_click((_e, cx) => this.remove([s.name], cx)).child("✓ In routine")
+        : this.btn(t, `${id}-add`, "+ Add", "Add to my routine", (cx) => this.add([s.name], cx)));
+  }
+
+  allGroup(t, g, searching, inRoutine) {
+    const key = `a:${g.key}`, open = searching || this.open.has(key);
+    const names = g.items.map((s) => s.name), have = names.filter((n) => inRoutine.has(n)).length;
+    const all = have === names.length;
+    const head = h_flex().id(`ag-${g.key}`).flex_none().px(10).py(7).gap(8).items_center().rounded(7).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggleOpen(key, cx))
+      .child(this.chevron(t, open))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child(g.label))
+      .child(div().flex_none().text_size(11).text_color(have ? t.accent : t.dim).child(have ? `${have} of ${names.length} in routine` : `${names.length}`))
+      .child(this.btn(t, `ag-${g.key}-b`, all ? "Remove all" : "Add all",
+        all ? `Remove all ${names.length} from my routine` : `Add all ${names.length} to my routine`,
+        (cx) => (all ? this.remove(names, cx) : this.add(names, cx))));
+    return [head, ...(open ? g.items.map((s) => this.allRow(t, s, inRoutine.has(s.name))) : [])];
   }
 
   render(cx) {
@@ -235,10 +304,15 @@ export default class SkillsManager extends View {
     const sent = (this.root && this.config.sent[this.root]) || {};
     const routine = this.config.routine.map((name) => ({ name, runs: runsOf(name, this.history, sent[name]) }));
     const missing = routine.filter((r) => !r.runs.last).map((r) => r.name);
+    const inRoutine = new Set(this.config.routine);
     const q = this.input.value().trim();
-    const cands = this.candidates();
     const project = this.root ? this.root.split("/").pop() : "no project";
     const target = agent ? `→ ${agent.program?.name ?? "agent"} in ${agent.pane_name || agent.space_name}` : "→ new Claude tab";
+
+    // A plugin with two or more routine skills is one group; anything else is a plain row.
+    const routineRows = groupBy(routine, (r) => pluginOf(r.name) || `\0${r.name}`)
+      .flatMap((g) => (g.items.length > 1 ? this.routineGroup(t, g) : [this.routineRow(t, g.items[0], false)]));
+    const groups = skillGroups(this.matches());
 
     const header = h_flex().h(44).flex_none().px(14).gap(10).items_center().border_b(1).border_color(t.border)
       .child(div().font_semibold().child("Skills"))
@@ -249,41 +323,35 @@ export default class SkillsManager extends View {
       .child(div().id("reload").flex_none().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
         .tooltip("Read again").on_click((_e, cx) => this.load(cx)).child(this.loading ? "…" : "⟳"));
 
-    const routineHead = h_flex().flex_none().px(14).pt(10).pb(4).gap(8).items_center()
-      .child(div().text_size(11).font_semibold().text_color(t.muted).child("MY ROUTINE"))
+    const sectionHead = (label, extra) => h_flex().flex_none().px(14).pt(10).pb(4).gap(8).items_center()
+      .child(div().text_size(11).font_semibold().text_color(t.muted).child(label))
       .child(div().flex_1())
-      .when(missing.length > 0 && Boolean(this.root), (el) => el.child(div().id("run-missing").h(22).px(8).flex().items_center()
-        .rounded(6).text_size(11).cursor_pointer().text_color(t.foreground).border_1().border_color(t.border)
-        .hover((s) => s.bg(t.hover)).tooltip(missing.join(", "))
-        .on_click((_e, cx) => this.runSkills(missing, cx)).child(`Run the ${missing.length} not run here`)));
+      .when(Boolean(extra), (el) => el.child(extra));
 
-    const routineList = v_flex().id("routine").flex_none().h(Math.min(310, Math.max(1, routine.length) * 62)).overflow_y_scrollbar().px(4).gap(1)
-      .children(routine.map((r, i) => this.routineRow(t, r.name, i, r.runs)))
+    const runMissing = missing.length > 0 && this.root ? div().id("run-missing").h(22).px(8).flex().items_center()
+      .rounded(6).text_size(11).cursor_pointer().text_color(t.foreground).border_1().border_color(t.border)
+      .hover((s) => s.bg(t.hover)).tooltip(missing.join(", "))
+      .on_click((_e, cx) => this.runSkills(missing, cx)).child(`Run the ${missing.length} not run here`) : null;
+
+    const routineList = v_flex().id("routine").flex_none().h(Math.min(250, Math.max(1, routineRows.length) * 50)).overflow_y_scrollbar().px(4).gap(1)
+      .children(routineRows)
       .when(routine.length === 0, (el) => el.child(div().px(10).py(8).text_size(12).text_color(t.dim)
-        .child("Empty. Add the skills you run on every project below.")));
+        .child("Empty. Add skills from All skills below.")));
 
-    const addHead = div().flex_none().px(14).pt(12).pb(6).text_size(11).font_semibold().text_color(t.muted).child("ADD A SKILL");
     const field = h_flex().flex_none().mx(14).h(30).px(8).items_center().rounded(6).border_1().border_color(t.input).bg(t.background)
       .child(Input.new(this.input).flex_1().h_full().text_size(12.5).text_color(t.foreground));
-    const exact = q && (this.skills.some((s) => s.name === q) || this.config.routine.includes(q));
-    const addList = v_flex().id("cands").flex_1().min_h(0).overflow_y_scrollbar().p(4).mt(6)
-      .when(Boolean(q) && !exact, (el) => el.child(h_flex().id("add-typed").px(10).py(6).gap(8).rounded(7).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.add(q, cx))
+    const exact = q && (this.skills.some((s) => s.name === q) || inRoutine.has(q));
+    const allList = v_flex().id("all").flex_1().min_h(0).overflow_y_scrollbar().p(4).mt(6).gap(1)
+      .when(Boolean(q) && !exact, (el) => el.child(h_flex().id("add-typed").flex_none().px(10).py(6).gap(8).rounded(7).cursor_pointer()
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.input.set_value(""); this.add([q], cx); })
         .child(div().text_color(t.accent).child("+"))
         .child(div().text_color(t.foreground).child(`Add “${q}” by name`))
         .child(div().text_size(11).text_color(t.dim).child("(built-in or not installed yet)"))))
-      .children(cands.map((s, i) => h_flex().id(`c-${i}`).flex_none().px(10).py(5).gap(9).items_center().rounded(7)
-        .cursor_pointer().hover((st) => st.bg(t.hover)).on_click((_e, cx) => this.add(s.name, cx))
-        .child(div().flex_none().text_color(t.accent).child("+"))
-        .child(v_flex().id(`ct-${i}`).flex_1().min_w(0).when(Boolean(s.description), (el) => el.tooltip(s.description))
-          .child(div().truncate().text_color(t.foreground).child(s.name))
-          .when(Boolean(s.description), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(s.description))))
-        .child(div().id(`cs-${i}`).flex_none().h(20).px(7).flex().items_center().rounded(10).text_size(10).text_color(t.muted)
-          .border_1().border_color(t.border).tooltip(s.path).child(s.scope))))
-      .when(cands.length === 0 && !q, (el) => el.child(div().p(8).text_size(12).text_color(t.dim)
-        .child(this.loading ? "Reading skills…" : "No other installed skills")));
+      .children(groups.flatMap((g) => this.allGroup(t, g, Boolean(q), inRoutine)))
+      .when(groups.length === 0 && !q, (el) => el.child(div().p(8).text_size(12).text_color(t.dim)
+        .child(this.loading ? "Reading skills…" : "No installed skills found")));
 
-    return v_flex().id("skills-manager").track_focus(this.handle).w_full().h(560).min_h(0).text_color(t.foreground).text_size(13)
+    return v_flex().id("skills-manager").track_focus(this.handle).w_full().h(640).min_h(0).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         closeOverlay(props()?.overlay);
@@ -291,11 +359,11 @@ export default class SkillsManager extends View {
       })
       .child(header)
       .when(Boolean(this.error), (el) => el.child(div().flex_none().px(14).pt(8).text_size(11).text_color(t.ansi1).child(this.error)))
-      .child(routineHead)
+      .child(sectionHead("MY ROUTINE", runMissing))
       .child(routineList)
       .child(div().flex_none().mt(8).h(1).bg(t.border))
-      .child(addHead)
+      .child(sectionHead("ALL SKILLS", div().text_size(11).text_color(t.dim).child(`${this.skills.length} installed`)))
       .child(field)
-      .child(addList);
+      .child(allList);
   }
 }

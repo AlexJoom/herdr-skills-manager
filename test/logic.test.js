@@ -80,3 +80,26 @@ test("SKILL_SCAN + parseSkills list skills with plugin prefixes", () => {
   const rows = parseSkills(out);
   assert.deepEqual(rows.map((r) => [r.name, r.scope, r.description]), [["alpha", "User", "A"], ["pl:beta", "Plugin", "B"]]);
 });
+
+import { pluginOf, groupBy, moveInGroup, skillGroups } from "../mods/skills-manager/logic.js";
+
+test("pluginOf and groupBy", () => {
+  assert.equal(pluginOf("brooks-lint:brooks-sweep"), "brooks-lint");
+  assert.equal(pluginOf("herdr"), "");
+  assert.deepEqual(groupBy(["a:1", "b", "a:2"], pluginOf), [{ key: "a", items: ["a:1", "a:2"] }, { key: "", items: ["b"] }]);
+});
+
+test("moveInGroup swaps only inside the plugin", () => {
+  const r = ["a:1", "x", "a:2", "b:1"];
+  assert.deepEqual(moveInGroup(r, "a:2", -1), ["a:2", "x", "a:1", "b:1"]);
+  assert.deepEqual(moveInGroup(r, "a:1", -1), r);
+  assert.deepEqual(moveInGroup(r, "b:1", -1), r);
+});
+
+test("skillGroups puts project and own skills first", () => {
+  const g = skillGroups([
+    { name: "z:1", scope: "Plugin" }, { name: "mine", scope: "User" },
+    { name: "a:1", scope: "Plugin" }, { name: "local", scope: "Project" }, { name: "a:2", scope: "Plugin" },
+  ]);
+  assert.deepEqual(g.map((x) => [x.label, x.items.length]), [["This project", 1], ["My skills", 1], ["a", 2], ["z", 1]]);
+});

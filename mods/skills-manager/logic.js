@@ -147,3 +147,44 @@ export function parseSkills(stdout, scopeOf) {
   }
   return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
+
+// "plugin:skill" -> "plugin"; a skill without a plugin -> "".
+export function pluginOf(name) {
+  const i = String(name).indexOf(":");
+  return i < 0 ? "" : String(name).slice(0, i);
+}
+
+// Groups in first-seen order: [{ key, items }].
+export function groupBy(items, keyOf) {
+  const map = new Map();
+  for (const it of items) {
+    const k = keyOf(it);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(it);
+  }
+  return [...map].map(([key, items]) => ({ key, items }));
+}
+
+// Moves a routine skill up (-1) or down (+1) past the next skill of the same plugin,
+// so the order inside a group changes and other groups stay where they are.
+export function moveInGroup(routine, name, by) {
+  const out = [...routine], i = out.indexOf(name);
+  if (i < 0) return out;
+  const group = pluginOf(name);
+  for (let j = i + by; j >= 0 && j < out.length; j += by) {
+    if (pluginOf(out[j]) !== group) continue;
+    [out[i], out[j]] = [out[j], out[i]];
+    break;
+  }
+  return out;
+}
+
+// Installed skills in groups for the "All skills" list: this project's, the person's own,
+// then each plugin by name.
+export function skillGroups(skills) {
+  const keyOf = (s) => pluginOf(s.name) || (s.scope === "Project" ? "~project" : "~user");
+  const rank = (k) => (k === "~project" ? 0 : k === "~user" ? 1 : 2);
+  return groupBy(skills, keyOf)
+    .map((g) => ({ ...g, label: g.key === "~project" ? "This project" : g.key === "~user" ? "My skills" : g.key }))
+    .sort((a, b) => rank(a.key) - rank(b.key) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}

@@ -6,11 +6,11 @@ Keep one list of the skills you run on every project. For the project of the foc
 
 ## What it does
 
-- **My routine**: one global list of skills, the same for all projects. Add, remove and put them in order.
+- **My routine**: one global list of skills, the same for all projects. Remove skills and put them in order. When two or more skills come from the same plugin, they show as one group that you can open and close. The group row has its own Run button.
 - **Ran here?** For each skill, the dialog shows `ran 3d ago` or `never here` for the current project. It reads this from Claude Code's transcripts (`~/.claude/projects/…`): Skill tool calls and slash commands that you typed. It also counts the runs that this mod sent.
 - **Run**: sends the skill to the focused agent (`/plugin:skill` for Claude Code, a plain request for other agents). **Run the N not run here** sends all missing skills in one message.
 - No agent in the space? Run opens a new tab with Claude and the skill as its first message.
-- **Add a skill**: filter the installed skills (project `.claude/skills`, `~/.claude/skills`, `~/.agents/skills` and Claude Code plugin skills). You can also add a name that is not installed yet (for example a built-in skill).
+- **All skills**: every installed skill (project `.claude/skills`, `~/.claude/skills`, `~/.agents/skills` and Claude Code plugin skills), in groups: This project, My skills, then one group per plugin. Groups are closed until you click them. Each skill has **+ Add** / **✓ In routine**, and each group has **Add all** / **Remove all**. Search opens all groups that have a match. You can also add a name that is not installed yet (for example a built-in skill).
 
 The project is the git repository of the agent's folder (or the folder itself).
 
