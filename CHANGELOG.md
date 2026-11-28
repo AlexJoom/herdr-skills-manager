@@ -3,6 +3,16 @@
 All versions of Skills Manager. Each version has a tag `vX.Y.Z` and a GitHub release with the same notes.
 The version in `mods/skills-manager/mod.json` is the version of the files.
 
+## 1.1.0 (2026-11-28)
+
+- **Your pinned skills.** "My routine" is now "Your pinned skills", with the line "You run these often."
+  Each pinned skill and each plugin group has a pin icon.
+- One name everywhere: **+ Pin** / **✓ Pinned**, **Pin all** / **Unpin all**, and "K of N pinned" in
+  All skills. Your list stays in the same file, so nothing is lost.
+- **Ask before unpin.** Every way to unpin (× on a skill or a group, **✓ Pinned**, **Unpin all**) now
+  asks first, with the skill's name or the number of skills and the group. **Remove** unpins;
+  **Cancel** and Esc change nothing.
+
 ## 1.0.0 (2026-11-28)
 
 - **My routine.** One global list of the skills you run on every project, in

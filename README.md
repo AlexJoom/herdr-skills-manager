@@ -6,11 +6,11 @@ Keep one list of the skills you run on every project. For the project of the foc
 
 ## What it does
 
-- **My routine**: one global list of skills, the same for all projects. Remove skills and put them in order. When two or more skills come from the same plugin, they show as one group that you can open and close. The group row has its own Run button.
+- **Your pinned skills**: the skills you run often, one global list for all projects, each with a pin icon. Unpin skills and put them in order. When two or more skills come from the same plugin, they show as one group that you can open and close. The group row has its own Run button.
 - **Ran here?** For each skill, the dialog shows `ran 3d ago` or `never here` for the current project. It reads this from Claude Code's transcripts (`~/.claude/projects/…`): Skill tool calls and slash commands that you typed. It also counts the runs that this mod sent.
 - **Run**: sends the skill to the focused agent (`/plugin:skill` for Claude Code, a plain request for other agents). **Run the N not run here** sends all missing skills in one message.
 - No agent in the space? Run opens a new tab with Claude and the skill as its first message.
-- **All skills**: every installed skill (project `.claude/skills`, `~/.claude/skills`, `~/.agents/skills` and Claude Code plugin skills), in groups: This project, My skills, then one group per plugin. Groups are closed until you click them. Each skill has **+ Add** / **✓ In routine**, and each group has **Add all** / **Remove all**. Search opens all groups that have a match. You can also add a name that is not installed yet (for example a built-in skill).
+- **All skills**: every installed skill (project `.claude/skills`, `~/.claude/skills`, `~/.agents/skills` and Claude Code plugin skills), in groups: This project, My skills, then one group per plugin. Groups are closed until you click them. Each skill has **+ Pin** / **✓ Pinned**, and each group has **Pin all** / **Unpin all**. Every unpin asks first (**Remove** or **Cancel**). Search opens all groups that have a match. You can also add a name that is not installed yet (for example a built-in skill).
 
 The project is the git repository of the agent's folder (or the folder itself).
 
@@ -32,7 +32,7 @@ Open it from the command palette (`Ctrl+Shift+P`): **Skills: View skills you wan
 
 ## Where data is kept
 
-`~/.config/herdr-skills-manager/routine.json`:
+Your pinned skills are in `~/.config/herdr-skills-manager/routine.json` (`routine` is the list of pinned skills, in order):
 
 ```json
 {

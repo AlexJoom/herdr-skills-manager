@@ -1,4 +1,4 @@
-// Skills manager: your own list of skills to run on every project ("routine"), whether each
+// Skills manager: your pinned skills, the ones you run often on every project (saved as "routine"), whether each
 // one ever ran in the project of the focused agent, and one click to make that agent run it.
 //
 // Opened as a dialog (`mod.open {name: "skills-manager"}`, or the palette entry). The routine
@@ -6,7 +6,7 @@
 // "Ran here" comes from Claude Code's transcripts for the project (Skill tool calls and
 // typed slash commands), plus the runs this mod sent.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
   exec, hc, home, readTextFile, writeTextFile, run, theme, props, closeOverlay,
@@ -87,6 +87,7 @@ export default class SkillsManager extends View {
     });
     this.input.focus();
     this.update = null;
+    this.confirm = null;
     if (checking()) return;
     this.load(cx);
     cx.spawn(async (cx) => { this.update = await checkForUpdate().catch(() => null); cx.notify(); });
@@ -149,6 +150,39 @@ export default class SkillsManager extends View {
 
   remove(names, cx) {
     this.save((c) => { c.routine = c.routine.filter((n) => !names.includes(n)); }, cx);
+  }
+
+  // Every unpin asks first. Remove does it; Cancel and Esc change nothing.
+  askRemove(names, cx, group) {
+    if (names.length === 0) return;
+    this.confirm = { names, group: group ?? null };
+    this.handle.focus(); // Enter in the search field must not act while the question is open
+    cx.notify();
+  }
+
+  answerRemove(yes, cx) {
+    const c = this.confirm;
+    this.confirm = null;
+    if (yes && c) this.remove(c.names, cx); else cx.notify();
+  }
+
+  confirmCard(t) {
+    const c = this.confirm, one = c.names.length === 1;
+    const title = one ? `Unpin ${c.names[0]}?` : `Unpin ${c.names.length} skills from ${c.group ?? "this group"}?`;
+    const detail = one
+      ? "It leaves Your pinned skills. The skill stays installed, and you can pin it again from All skills."
+      : `${c.names.join(", ")}. They leave Your pinned skills. The skills stay installed, and you can pin them again from All skills.`;
+    const button = (id, label, bg, fg, border, onClick) => h_flex().id(id).h(30).px(14).items_center().rounded(7)
+      .border_1().border_color(border).bg(bg).text_color(fg).cursor_pointer().hover((s) => s.opacity(0.88))
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); }).child(label);
+    return div().id("confirm-cover").absolute().inset_0().flex().items_center().justify_center().bg(t.canvas)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(v_flex().id("confirm-card").w(420).p(18).gap(12).rounded(8).bg(t.popover).border_1().border_color(t.border).text_size(13)
+        .child(div().text_size(15).font_semibold().text_color(t.foreground).child(title))
+        .child(div().max_h(160).text_color(t.muted).child(detail))
+        .child(h_flex().justify_end().gap(8).text_size(12)
+          .child(button("confirm-no", "Cancel", t.raised, t.foreground, t.input, (cx) => this.answerRemove(false, cx)))
+          .child(button("confirm-yes", "Remove", t.ansi1, t.accent_foreground, t.ansi1, (cx) => this.answerRemove(true, cx)))));
   }
 
   move(name, by, cx) {
@@ -218,6 +252,10 @@ export default class SkillsManager extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); }).child(label);
   }
 
+  pin(t) {
+    return svg("mods/skills-manager/pin.svg").size(13).flex_none().text_color(t.accent);
+  }
+
   chevron(t, open) {
     return div().w(12).flex_none().text_size(10).text_color(t.dim).child(open ? "▾" : "▸");
   }
@@ -240,6 +278,7 @@ export default class SkillsManager extends View {
     return h_flex().id(id).flex_none().pl(indent ? 32 : 10).pr(10).py(6).gap(10).items_center().rounded(7).hover((s) => s.bg(t.hover))
       .child(v_flex().id(`${id}-t`).flex_1().min_w(0).gap(1).when(Boolean(skill?.description), (el) => el.tooltip(skill.description))
         .child(h_flex().gap(6).items_center().min_w(0)
+          .child(this.pin(t))
           .child(div().truncate().text_color(t.foreground).child(shown))
           .when(!skill && this.skills.length > 0, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim)
             .px(5).rounded(4).border_1().border_color(t.border).child("not installed"))))
@@ -248,7 +287,7 @@ export default class SkillsManager extends View {
       .child(h_flex().flex_none().gap(2)
         .child(this.icon(t, `${id}-u`, "↑", "Move up", (cx) => this.move(name, -1, cx)))
         .child(this.icon(t, `${id}-d`, "↓", "Move down", (cx) => this.move(name, 1, cx)))
-        .child(this.icon(t, `${id}-x`, "×", "Remove from my routine", (cx) => this.remove([name], cx), t.ansi1)))
+        .child(this.icon(t, `${id}-x`, "×", "Unpin", (cx) => this.askRemove([name], cx), t.ansi1)))
       .child(this.btn(t, `${id}-r`, "Run", "Ask the agent to run this skill now", (cx) => this.runSkills([name], cx), true));
   }
 
@@ -262,10 +301,11 @@ export default class SkillsManager extends View {
     const head = h_flex().id(`rg-${g.key}`).flex_none().px(10).py(7).gap(8).items_center().rounded(7).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggleOpen(key, cx))
       .child(this.chevron(t, open))
+      .child(this.pin(t))
       .child(div().flex_1().min_w(0).truncate().font_semibold().child(g.key))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(`${names.length} skills`))
       .when(Boolean(status), (el) => el.child(status))
-      .child(this.icon(t, `rg-${g.key}-x`, "×", `Remove all ${names.length} from my routine`, (cx) => this.remove(names, cx), t.ansi1))
+      .child(this.icon(t, `rg-${g.key}-x`, "×", `Unpin all ${names.length}`, (cx) => this.askRemove(names, cx, g.key), t.ansi1))
       .child(this.btn(t, `rg-${g.key}-r`, missing.length && missing.length < names.length ? `Run ${missing.length}` : "Run",
         `Run ${runNames.length === names.length ? "all of them" : "the ones not run here"}: ${runNames.join(", ")}`, (cx) => this.runSkills(runNames, cx), true));
     return [head, ...(open ? g.items.map((r) => this.routineRow(t, r, true)) : [])];
@@ -281,9 +321,9 @@ export default class SkillsManager extends View {
         .when(Boolean(s.description), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(s.description))))
       .child(inRoutine
         ? div().id(`${id}-on`).flex_none().h(24).px(9).flex().items_center().rounded(6).text_size(12).cursor_pointer()
-          .text_color(t.accent).border_1().border_color(t.accent).tooltip("In my routine. Click to remove.")
-          .hover((st) => st.text_color(t.ansi1).border_color(t.ansi1)).on_click((_e, cx) => this.remove([s.name], cx)).child("✓ In routine")
-        : this.btn(t, `${id}-add`, "+ Add", "Add to my routine", (cx) => this.add([s.name], cx)));
+          .text_color(t.accent).border_1().border_color(t.accent).tooltip("Pinned. Click to unpin.")
+          .hover((st) => st.text_color(t.ansi1).border_color(t.ansi1)).on_click((_e, cx) => this.askRemove([s.name], cx)).child("✓ Pinned")
+        : this.btn(t, `${id}-add`, "+ Pin", "Pin this skill", (cx) => this.add([s.name], cx)));
   }
 
   allGroup(t, g, searching, inRoutine) {
@@ -294,10 +334,10 @@ export default class SkillsManager extends View {
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggleOpen(key, cx))
       .child(this.chevron(t, open))
       .child(div().flex_1().min_w(0).truncate().font_semibold().child(g.label))
-      .child(div().flex_none().text_size(11).text_color(have ? t.accent : t.dim).child(have ? `${have} of ${names.length} in routine` : `${names.length}`))
-      .child(this.btn(t, `ag-${g.key}-b`, all ? "Remove all" : "Add all",
-        all ? `Remove all ${names.length} from my routine` : `Add all ${names.length} to my routine`,
-        (cx) => (all ? this.remove(names, cx) : this.add(names, cx))));
+      .child(div().flex_none().text_size(11).text_color(have ? t.accent : t.dim).child(have ? `${have} of ${names.length} pinned` : `${names.length}`))
+      .child(this.btn(t, `ag-${g.key}-b`, all ? "Unpin all" : "Pin all",
+        all ? `Unpin all ${names.length}` : `Pin all ${names.length}`,
+        (cx) => (all ? this.askRemove(names, cx, g.label) : this.add(names, cx))));
     return [head, ...(open ? g.items.map((s) => this.allRow(t, s, inRoutine.has(s.name))) : [])];
   }
 
@@ -376,8 +416,9 @@ export default class SkillsManager extends View {
       .child(div().id("reload").flex_none().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
         .tooltip("Read again").on_click((_e, cx) => this.load(cx)).child(this.loading ? "…" : "⟳"));
 
-    const sectionHead = (label, extra) => h_flex().flex_none().px(14).pt(10).pb(4).gap(8).items_center()
+    const sectionHead = (label, extra, sub) => h_flex().flex_none().px(14).pt(10).pb(4).gap(8).items_center()
       .child(div().text_size(11).font_semibold().text_color(t.muted).child(label))
+      .when(Boolean(sub), (el) => el.child(div().text_size(11).text_color(t.dim).child(sub)))
       .child(div().flex_1())
       .when(Boolean(extra), (el) => el.child(extra));
 
@@ -389,7 +430,7 @@ export default class SkillsManager extends View {
     const routineList = v_flex().id("routine").flex_none().h(Math.min(250, Math.max(1, routineRows.length) * 50)).overflow_y_scrollbar().px(4).gap(1)
       .children(routineRows)
       .when(routine.length === 0, (el) => el.child(div().px(10).py(8).text_size(12).text_color(t.dim)
-        .child("Empty. Add skills from All skills below.")));
+        .child("No pinned skills yet. Pin skills from All skills below.")));
 
     const field = h_flex().flex_none().mx(14).h(30).px(8).items_center().rounded(6).border_1().border_color(t.input).bg(t.background)
       .child(Input.new(this.input).flex_1().h_full().text_size(12.5).text_color(t.foreground));
@@ -404,20 +445,22 @@ export default class SkillsManager extends View {
       .when(groups.length === 0 && !q, (el) => el.child(div().p(8).text_size(12).text_color(t.dim)
         .child(this.loading ? "Reading skills…" : "No installed skills found")));
 
-    return v_flex().id("skills-manager").track_focus(this.handle).w_full().h(640).min_h(0).text_color(t.foreground).text_size(13)
+    return v_flex().id("skills-manager").relative().track_focus(this.handle).w_full().h(640).min_h(0).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
-        closeOverlay(props()?.overlay);
+        if (this.confirm) this.answerRemove(false, cx); // Esc only closes the question
+        else closeOverlay(props()?.overlay);
         cx.stop_propagation();
       })
       .child(header)
       .when(Boolean(this.update), (el) => el.child(this.updateBanner(t)))
       .when(Boolean(this.error), (el) => el.child(div().flex_none().px(14).pt(8).text_size(11).text_color(t.ansi1).child(this.error)))
-      .child(sectionHead("MY ROUTINE", runMissing))
+      .child(sectionHead("YOUR PINNED SKILLS", runMissing, "You run these often."))
       .child(routineList)
       .child(div().flex_none().mt(8).h(1).bg(t.border))
       .child(sectionHead("ALL SKILLS", div().text_size(11).text_color(t.dim).child(`${this.skills.length} installed`)))
       .child(field)
-      .child(allList);
+      .child(allList)
+      .when(Boolean(this.confirm), (el) => el.child(this.confirmCard(t)));
   }
 }
