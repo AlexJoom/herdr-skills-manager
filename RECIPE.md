@@ -6,7 +6,7 @@ A dialog with the person's own global list of skills ("my routine"). For the pro
 
 ## What you see
 
-A dialog, 640 px wide and 560 px high, opened with `mod.open {name: "skills-manager"}` or the palette entry "Skills: my routine for this project".
+A dialog, 640 px wide and 640 px high, opened with `mod.open {name: "skills-manager"}` or the palette entry "Skills: View skills you want to run regularly in this Space".
 
 1. **Header**, 44 px, border below: "Skills" (semibold), the project folder's base name (muted, tooltip: full path), then at the right the target in 11 px dim text ("→ Claude Code in <pane name or space name>", or "→ new Claude tab" when the space has no agent) and a "⟳" reload control.
 2. An error line in `ansi1` color, only when a read or save failed.
@@ -28,7 +28,7 @@ A dialog, 640 px wide and 560 px high, opened with `mod.open {name: "skills-mana
 
 ## Built from
 
-- `mods/skills-manager/mod.json`: `{"place":"none","title":"Skills","overlay":{"kind":"dialog","width":640},"palette":[{"title":"Skills: my routine for this project","command":"mod.open","args":{"name":"skills-manager"}}]}`.
+- `mods/skills-manager/mod.json`: `{"place":"none","title":"Skills","overlay":{"kind":"dialog","width":640},"palette":[{"title":"Skills: View skills you want to run regularly in this Space","command":"mod.open","args":{"name":"skills-manager"}}]}`.
 - `main.js`: the view. `herdr` functions: `agents`, `focused`, `panes`, `spaces`, `exec`, `hc`, `readTextFile`, `writeTextFile` (with the expected old text; one retry after a re-read), `notify`, `run` (`tab.new`, `agent.focus`), `closeOverlay`, `checking` (no reads during `herdr-app check`). `InputState` + `Input` from `gpui-base`.
 - `logic.js`: pure functions (front matter, history parse, match, time-ago, prompt text, config normalize) and two `sh` scripts:
   - `SKILL_SCAN` takes (prefix, folder) pairs and prints `\x1e<prefix>\t<path>` then the first 30 lines of each `*/SKILL.md`. Folders: `<project>/.claude/skills`, `~/.claude/skills`, `~/.agents/skills`, and `<installPath>/skills` for each entry in `~/.claude/plugins/installed_plugins.json` with prefix `<plugin>:` (`<plugin>` is the key before `@`).

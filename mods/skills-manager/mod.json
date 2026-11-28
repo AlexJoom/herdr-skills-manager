@@ -8,7 +8,7 @@
   },
   "palette": [
     {
-      "title": "Skills: my routine for this project",
+      "title": "Skills: View skills you want to run regularly in this Space",
       "command": "mod.open",
       "args": {
         "name": "skills-manager"

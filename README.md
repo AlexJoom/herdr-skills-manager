@@ -24,7 +24,7 @@ cp -R herdr-skills-manager/mods/skills-manager ~/.config/herdr-app/mods/
 herdr-app check ~/.config/herdr-app/mods/skills-manager
 ```
 
-Open it from the command palette (`Ctrl+Shift+P`): **Skills: my routine for this project**. Or bind a key in `~/.config/herdr-app/keys.json`:
+Open it from the command palette (`Ctrl+Shift+P`): **Skills: View skills you want to run regularly in this Space**. Or bind a key in `~/.config/herdr-app/keys.json`:
 
 ```json
 { "global": { "ctrl-shift-k": "mod.open:skills-manager" } }
