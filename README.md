@@ -64,4 +64,8 @@ npm test
 
 `mods/skills-manager/logic.js` has the pure logic and the shell scripts; `test/` checks them with `node --test`.
 
+## More Herdr tools
+
+See my other Herdr tools at [alexandrostzoumas.com/tools/herdr](https://alexandrostzoumas.com/tools/herdr/).
+
 MIT licensed.
