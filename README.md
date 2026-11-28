@@ -2,7 +2,9 @@
 
 Keep one list of the skills you run on every project. For the project of the focused agent, see if each skill ran there before, and tell the agent to run it with one click.
 
-![Skills Manager](preview.png)
+![Skills Manager: open the dialog, see which pinned skills never ran here, pin a skill, run one in your agent](media/demo.gif)
+
+The animation uses a fictional project. [media/demo.mp4](media/demo.mp4) is the same animation in 1080p.
 
 ## What it does
 
@@ -16,13 +18,26 @@ The project is the git repository of the agent's folder (or the folder itself).
 
 ## Install
 
-Ask your Herdr agent: *"Add the Herdr mod at https://github.com/AlexJoom/herdr-skills-manager"*. Or by hand:
+### With your agent (the Herdr way)
+
+In a terminal inside Herdr, give your coding agent this prompt. Use the copy button at the right of the box:
+
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: https://github.com/AlexJoom/herdr-skills-manager
+```
+
+The agent reads [RECIPE.md](RECIPE.md) and all the files, copies the mod into
+`~/.config/herdr-app/mods/skills-manager` and checks it. The mod is a dialog, so your layout does not change.
+
+### By hand
 
 ```sh
 git clone https://github.com/AlexJoom/herdr-skills-manager
 cp -R herdr-skills-manager/mods/skills-manager ~/.config/herdr-app/mods/
 herdr-app check ~/.config/herdr-app/mods/skills-manager
 ```
+
+### Open it
 
 Open it from the command palette (`Ctrl+Shift+P`): **Skills: View skills you want to run regularly in this Space**. Or bind a key in `~/.config/herdr-app/keys.json`:
 

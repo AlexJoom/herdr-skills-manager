@@ -9,6 +9,7 @@ agent's project, and All skills to pin or unpin. Public repo: https://github.com
 - `mods/skills-manager/main.js`: the view (dialog). `logic.js`: pure logic and the `sh` scripts.
   `version.js` + `update.js`: the daily update check and the Update button (copied from
   `~/Projects/herdr-db-explorer`; only `REPO` and `NAME` differ).
+- `media/`: `demo.mp4` (1080p), `demo.gif` (README), `poster.jpg`, made with StageShow; `media/stageshow/README.md` says how to make them again. Remake them when the dialog changes.
 - `test/`: `npm test` (node --test). `RECIPE.md`: the brief to rebuild the mod. `CHANGELOG.md`, `RELEASING.md`.
 - Person's data, outside the repo: `~/.config/herdr-skills-manager/routine.json` (the pinned skills;
   the file and the `routine` key keep their old names so old lists load) and
