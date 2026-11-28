@@ -175,14 +175,17 @@ export default class SkillsManager extends View {
     const button = (id, label, bg, fg, border, onClick) => h_flex().id(id).h(30).px(14).items_center().rounded(7)
       .border_1().border_color(border).bg(bg).text_color(fg).cursor_pointer().hover((s) => s.opacity(0.88))
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); }).child(label);
-    return div().id("confirm-cover").absolute().inset_0().flex().items_center().justify_center().bg(t.canvas)
+    // Two layers: a see-through dim layer, so the dialog still shows behind, and the card on top.
+    return div().id("confirm-cover").absolute().inset_0()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .child(v_flex().id("confirm-card").w(420).p(18).gap(12).rounded(8).bg(t.popover).border_1().border_color(t.border).text_size(13)
+      .child(div().absolute().inset_0().bg(t.background).opacity(0.6))
+      .child(div().absolute().inset_0().flex().items_center().justify_center()
+      .child(v_flex().id("confirm-card").w(420).p(18).gap(12).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(13)
         .child(div().text_size(15).font_semibold().text_color(t.foreground).child(title))
         .child(div().max_h(160).text_color(t.muted).child(detail))
         .child(h_flex().justify_end().gap(8).text_size(12)
           .child(button("confirm-no", "Cancel", t.raised, t.foreground, t.input, (cx) => this.answerRemove(false, cx)))
-          .child(button("confirm-yes", "Remove", t.ansi1, t.accent_foreground, t.ansi1, (cx) => this.answerRemove(true, cx)))));
+          .child(button("confirm-yes", "Remove", t.ansi1, t.accent_foreground, t.ansi1, (cx) => this.answerRemove(true, cx))))));
   }
 
   move(name, by, cx) {

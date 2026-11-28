@@ -3,6 +3,11 @@
 All versions of Skills Manager. Each version has a tag `vX.Y.Z` and a GitHub release with the same notes.
 The version in `mods/skills-manager/mod.json` is the version of the files.
 
+## 1.1.1 (2026-11-28)
+
+- **Unpin question: see-through backdrop.** The dialog now shows dimmed behind the question, not
+  hidden by a black screen.
+
 ## 1.1.0 (2026-11-28)
 
 - **Your pinned skills.** "My routine" is now "Your pinned skills", with the line "You run these often."
