@@ -28,6 +28,9 @@ the person should see in Herdr goes out as a release, then it is installed from 
    - Set `"version"` in `mods/skills-manager/mod.json` **and** `package.json`.
    - Add a `## X.Y.Z (date)` entry at the top of `CHANGELOG.md`, written for the person.
    - Update `README.md` and `RECIPE.md` when what the person sees changes.
+   - When what the person sees changes, retake `preview.png` (README and herdr.dev/mods show it) from the
+     installed release: open the dialog, `herdr-app shot`, crop to the dialog with `ffmpeg -vf crop=...`.
+     It is not in the mod folder, so a new preview alone needs a commit and push, not a release.
    - Commit `release: X.Y.Z`, `git tag -a vX.Y.Z -m "Skills Manager X.Y.Z"`, `git push origin main vX.Y.Z`,
      `gh release create vX.Y.Z --title "Skills Manager X.Y.Z" --notes-file <the CHANGELOG entry>`.
    - Ask the person before you push, tag or release, unless they said so in this session.
