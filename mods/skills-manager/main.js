@@ -17,6 +17,7 @@ import {
   encodeProject, HISTORY_SCAN, SKILL_SCAN, parseSkills,
   pluginOf, groupBy, moveInGroup, skillGroups,
 } from "./logic.js";
+import { checkForUpdate, installVersion, openLink, skipVersion, stopChecking } from "./update.js";
 
 const DIR = () => `${home()}/.config/herdr-skills-manager`;
 const FILE = () => `${DIR()}/routine.json`;
@@ -85,8 +86,10 @@ export default class SkillsManager extends View {
       if (pick) { this.input.set_value(""); this.add([pick], cx); }
     });
     this.input.focus();
+    this.update = null;
     if (checking()) return;
     this.load(cx);
+    cx.spawn(async (cx) => { this.update = await checkForUpdate().catch(() => null); cx.notify(); });
   }
 
   load(cx) {
@@ -298,6 +301,56 @@ export default class SkillsManager extends View {
     return [head, ...(open ? g.items.map((s) => this.allRow(t, s, inRoutine.has(s.name))) : [])];
   }
 
+  // A newer release is on GitHub: what it is, and a way to install it, read about it, or hush.
+  updateBanner(t) {
+    const u = this.update;
+    const link = (id, label, tooltip, onClick, solid = false) => div().id(id).flex_none().px(8).h(22).flex().items_center().rounded(5).text_size(11)
+      .when(solid, (e) => e.bg(t.accent).text_color(t.accent_foreground).font_semibold())
+      .when(!solid, (e) => e.text_color(t.muted).hover((s) => s.bg(t.hover)))
+      .cursor_pointer().tooltip(tooltip).on_click((_e, cx) => onClick(cx)).child(label);
+    const hide = (cx, fn) => { this.update = null; cx.notify(); cx.spawn(async () => { await fn(); }); };
+    const body = u.done
+      ? `Version ${u.latest} is installed. Open the dialog again to use it.`
+      : u.busy ? `Installing version ${u.latest}…`
+        : u.kind === "link" ? `Version ${u.latest} is available (you have ${u.current}). This mod is a link to a folder: run "git pull" in ${u.target}.`
+          : `Version ${u.latest} is available. You have ${u.current}.`;
+    return v_flex().flex_none().gap(6).px(14).py(8).bg(t.raised).border_b(1).border_color(t.border).text_size(11)
+      .child(div().font_semibold().child(u.done ? "Skills Manager is up to date" : "A new version of Skills Manager"))
+      .child(div().text_color(t.muted).child(body))
+      .when(Boolean(u.error), (e) => e.child(div().text_color(t.ansi1).child(u.error)))
+      .when(!u.busy, (e) => e.child(h_flex().gap(4).flex_wrap()
+        .when(Boolean(u.done), (e) => e
+          .child(link("skm-up-open", "Open again", "Close this dialog and open the new version", () => {
+            closeOverlay(props()?.overlay);
+            run("mod.open", { name: "skills-manager" });
+          }, true)))
+        .when(!u.done && u.kind !== "link", (e) => e
+          .child(link("skm-up-install", "Update", `Download release ${u.latest} from GitHub and install it in place of ${u.current}`, (cx) => this.installUpdate(cx), true)))
+        .when(!u.done, (e) => e
+          .child(link("skm-up-notes", "What's new", u.notes, () => { openLink(u.notes); }))
+          .child(link("skm-up-skip", "Not now", `Say nothing until a version newer than ${u.latest}`, (cx) => hide(cx, () => skipVersion(u.latest))))
+          .child(link("skm-up-off", "Stop checking", "No more checks for new versions. Delete data/skills-manager/updates.json to check again.", (cx) => hide(cx, stopChecking))))));
+  }
+
+  installUpdate(cx) {
+    const u = this.update;
+    if (!u || u.busy) return;
+    u.busy = true;
+    u.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await installVersion(u.latest);
+        u.done = true;
+        notify({ title: `Skills Manager ${u.latest} installed`, body: "Open the Skills dialog again to use it.", level: "success", timeout: 8000 });
+      } catch (e) {
+        u.error = `The update failed, nothing changed: ${e?.message ?? e}`;
+      }
+      u.busy = false;
+      cx.notify();
+    });
+  }
+
   render(cx) {
     const t = theme();
     const agent = targetAgent();
@@ -358,6 +411,7 @@ export default class SkillsManager extends View {
         cx.stop_propagation();
       })
       .child(header)
+      .when(Boolean(this.update), (el) => el.child(this.updateBanner(t)))
       .when(Boolean(this.error), (el) => el.child(div().flex_none().px(14).pt(8).text_size(11).text_color(t.ansi1).child(this.error)))
       .child(sectionHead("MY ROUTINE", runMissing))
       .child(routineList)

@@ -45,9 +45,13 @@ You (or an agent) can edit the file. The dialog reads it each time it opens.
 
 ## What it touches
 
-- **Programs**: `sh`, `grep`, `awk`, `sed` (to read skills and transcripts), `git rev-parse`, `mkdir`, and `hc send` (to type into the agent).
-- **Files**: reads `SKILL.md` files, `~/.claude/plugins/installed_plugins.json` and `~/.claude/projects/<project>*/*.jsonl`. Writes only `~/.config/herdr-skills-manager/routine.json`.
-- **Network**: none.
+- **Programs**: `sh`, `grep`, `awk`, `sed` (to read skills and transcripts), `git rev-parse`, `mkdir`, `hc send` (to type into the agent), and for updates `git ls-remote`, `git clone`, `herdr-app check`, `cp`, `mv`, `rm` and `xdg-open`.
+- **Files**: reads `SKILL.md` files, `~/.claude/plugins/installed_plugins.json` and `~/.claude/projects/<project>*/*.jsonl`. Writes `~/.config/herdr-skills-manager/routine.json`, and `~/.config/herdr-app/data/skills-manager/updates.json` for the update check. **Update** replaces its own folder `~/.config/herdr-app/mods/skills-manager`.
+- **Network**: one request, at most once a day: `git ls-remote --tags` on this GitHub repo, to see if a newer release exists. It sends nothing else. To turn it off, click **Stop checking** in the update notice, or write `{"off": true}` to `~/.config/herdr-app/data/skills-manager/updates.json`.
+
+## Updates
+
+Herdr does not update a mod that you installed from GitHub. So Skills Manager checks for new releases itself (see above). When a newer version exists, the dialog shows **Update**, **What's new**, **Not now** and **Stop checking**. **Update** downloads only that release, checks it with `herdr-app check`, and puts it in place of the old folder. If your mod folder is a link to a git clone, run `git pull` in the clone instead. The versions are in `CHANGELOG.md`.
 
 ## Limits
 

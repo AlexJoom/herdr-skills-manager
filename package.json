@@ -1,6 +1,9 @@
 {
   "name": "herdr-skills-manager",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test/*.test.js" }
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
 }
