@@ -4,7 +4,8 @@
 // Opened as a dialog (`mod.open {name: "skills-manager"}`, or the palette entry). The routine
 // is one JSON file for every project: ~/.config/herdr-skills-manager/routine.json.
 // "Ran here" comes from Claude Code's transcripts for the project (Skill tool calls and
-// typed slash commands), plus the runs this mod sent.
+// typed slash commands), plus the runs this mod sent. When the target agent stops working, the
+// dialog reads the history again; when the target is another agent, it reads everything again.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -15,7 +16,7 @@ import {
 import {
   normalizeConfig, serializeConfig, parseHistory, runsOf, ago, promptFor,
   encodeProject, HISTORY_SCAN, SKILL_SCAN, parseSkills,
-  pluginOf, groupBy, moveInGroup, skillGroups,
+  pluginOf, groupBy, moveInGroup, skillGroups, agentChange,
 } from "./logic.js";
 import { checkForUpdate, installVersion, openLink, skipVersion, stopChecking } from "./update.js";
 
@@ -76,6 +77,9 @@ export default class SkillsManager extends View {
     this.root = null;
     this.machine = null;
     this.loading = false;
+    this.reading = false; // a history-only read is running
+    this.again = false;   // read the history once more when the running read ends
+    this.watched = undefined; // the target agent at the last render: { address, status } or null
     this.error = null;
     // Which groups are open, per viewer: "r:<plugin>" in the routine, "a:<group>" in All skills.
     try { this.open = new Set(JSON.parse(localStorage.getItem("open") ?? "[]")); } catch { this.open = new Set(); }
@@ -96,6 +100,7 @@ export default class SkillsManager extends View {
   load(cx) {
     if (this.loading) return;
     this.loading = true;
+    this.again = false; // this read covers everything until now
     this.error = null;
     const agent = targetAgent(), { cwd, machine } = contextOf(agent);
     cx.spawn(async (cx) => {
@@ -109,6 +114,11 @@ export default class SkillsManager extends View {
         ]);
         this.skills = skills;
         this.history = hist;
+        // The agent stopped working during this read: read its history once more.
+        while (this.again && this.root) {
+          this.again = false;
+          this.history = await history(this.root, machine).catch(() => this.history);
+        }
       } catch (e) {
         this.error = String(e?.message ?? e);
       } finally {
@@ -116,6 +126,37 @@ export default class SkillsManager extends View {
         cx.notify();
       }
     });
+  }
+
+  // Reads only "ran here" again (not the skills or the file): the target agent stopped working.
+  refreshHistory(cx) {
+    this.again = true;
+    if (this.loading || this.reading || !this.root) return; // the running read sees `again`
+    this.reading = true;
+    cx.spawn(async (cx) => {
+      try {
+        while (this.again) {
+          this.again = false;
+          const root = this.root;
+          const hist = await history(root, this.machine).catch(() => null);
+          if (hist && root === this.root) this.history = hist;
+        }
+      } finally {
+        this.reading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  // Herdr renders again when its agents change: act when the target agent changes or stops working.
+  watchAgent(agent, cx) {
+    if (checking()) return;
+    const now = agent ? { address: agent.address, status: agent.status } : null;
+    const what = agentChange(this.watched, now);
+    if (what === "load" && this.loading) return; // keep the old target: the render after this load tries again
+    this.watched = now;
+    if (what === "load") this.load(cx);
+    else if (what === "history") this.refreshHistory(cx);
   }
 
   async readConfig() {
@@ -397,6 +438,7 @@ export default class SkillsManager extends View {
   render(cx) {
     const t = theme();
     const agent = targetAgent();
+    this.watchAgent(agent, cx);
     const sent = (this.root && this.config.sent[this.root]) || {};
     const routine = this.config.routine.map((name) => ({ name, runs: runsOf(name, this.history, sent[name]) }));
     const missing = routine.filter((r) => !r.runs.last).map((r) => r.name);
@@ -417,7 +459,7 @@ export default class SkillsManager extends View {
       .child(div().id("target").flex_none().text_size(11).text_color(t.dim)
         .tooltip(agent ? `Sends to terminal ${agent.address} (${agent.title})` : "No agent in this space: a new tab starts Claude with the skill").child(target))
       .child(div().id("reload").flex_none().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-        .tooltip("Read again").on_click((_e, cx) => this.load(cx)).child(this.loading ? "…" : "⟳"));
+        .tooltip("Read again").on_click((_e, cx) => this.load(cx)).child(this.loading || this.reading ? "…" : "⟳"));
 
     const sectionHead = (label, extra, sub) => h_flex().flex_none().px(14).pt(10).pb(4).gap(8).items_center()
       .child(div().text_size(11).font_semibold().text_color(t.muted).child(label))

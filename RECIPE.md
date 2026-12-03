@@ -26,7 +26,8 @@ A dialog, 640 px wide and 640 px high, opened with `mod.open {name: "skills-mana
 - Sending: `hc send <address> <text>`. A `blocked` agent is not sent to: a warning toast says to answer it first. On success: a success toast, the dialog closes, `agent.focus` moves to the agent. On failure the error line shows hc's message.
 - No agent: `tab.new {name, argv: ["claude"], task: text, folder: cwd}` and the dialog closes.
 - Each send records `sent[<project>][<skill>] = now`, so the badge updates even before the transcript has the run.
-- Escape closes the dialog. "⟳" reads skills, history and the file again.
+- Escape closes the dialog. "⟳" reads skills, history and the file again ("…" while a read runs).
+- `render()` runs again when Herdr's agents change. Each render compares the target agent's `{address, status}` with the last one (`agentChange` in `logic.js`): another agent, or none now, reads everything again; the same agent going from `working` to any other status reads only the history again. A change during a read is not lost: the read runs once more at its end.
 
 ## Built from
 

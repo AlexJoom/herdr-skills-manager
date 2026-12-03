@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   frontmatter, encodeProject, parseHistory, runsOf, ago, promptFor,
-  normalizeConfig, serializeConfig, HISTORY_SCAN, SKILL_SCAN, parseSkills,
+  normalizeConfig, serializeConfig, HISTORY_SCAN, SKILL_SCAN, parseSkills, agentChange,
 } from "../mods/skills-manager/logic.js";
 
 test("frontmatter reads name, quoted and folded description", () => {
@@ -102,4 +102,19 @@ test("skillGroups puts project and own skills first", () => {
     { name: "a:1", scope: "Plugin" }, { name: "local", scope: "Project" }, { name: "a:2", scope: "Plugin" },
   ]);
   assert.deepEqual(g.map((x) => [x.label, x.items.length]), [["This project", 1], ["My skills", 1], ["a", 2], ["z", 1]]);
+});
+
+test("agentChange reloads for another agent and rereads history when work stops", () => {
+  const a = (status, address = "t1") => ({ address, status });
+  assert.equal(agentChange(undefined, a("working")), null);
+  assert.equal(agentChange(a("working"), a("working")), null);
+  assert.equal(agentChange(a("idle"), a("working")), null);
+  assert.equal(agentChange(a("working"), a("done")), "history");
+  assert.equal(agentChange(a("working"), a("blocked")), "history");
+  assert.equal(agentChange(a("working"), a("idle")), "history");
+  assert.equal(agentChange(a("done"), a("idle")), null);
+  assert.equal(agentChange(a("idle"), a("idle", "t2")), "load");
+  assert.equal(agentChange(a("idle"), null), "load");
+  assert.equal(agentChange(null, a("idle")), "load");
+  assert.equal(agentChange(null, null), null);
 });

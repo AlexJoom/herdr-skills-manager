@@ -3,6 +3,15 @@
 All versions of Skills Manager. Each version has a tag `vX.Y.Z` and a GitHub release with the same notes.
 The version in `mods/skills-manager/mod.json` is the version of the files.
 
+## 1.2.0 (2026-12-03)
+
+- **"Ran here" refreshes by itself.** When the agent stops working (it is done, or it waits for you),
+  the dialog reads the project's history again. A skill that the agent ran shows `ran just now` without
+  ⟳ or opening the dialog again.
+- When the dialog's agent changes (for example, you focus an agent in another project), the dialog
+  reads the project, the skills and the history again.
+- Works with Herdr 0.1.19.
+
 ## 1.1.1 (2026-11-28)
 
 - **Unpin question: see-through backdrop.** The dialog now shows dimmed behind the question, not

@@ -188,3 +188,12 @@ export function skillGroups(skills) {
     .map((g) => ({ ...g, label: g.key === "~project" ? "This project" : g.key === "~user" ? "My skills" : g.key }))
     .sort((a, b) => rank(a.key) - rank(b.key) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
+
+// What the dialog does when Herdr's agents change: "load" when the target is another agent
+// (or none now), "history" when the same agent stops working (it may have run a skill), else null.
+// `prev` and `now` are { address, status } or null; `prev` undefined means first look.
+export function agentChange(prev, now) {
+  if (prev === undefined) return null;
+  if ((prev?.address ?? null) !== (now?.address ?? null)) return "load";
+  return prev?.status === "working" && now?.status !== "working" ? "history" : null;
+}
