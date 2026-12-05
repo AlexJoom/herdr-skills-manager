@@ -90,4 +90,4 @@ npm test
 
 See my other Herdr tools at [alexandrostzoumas.com/tools/herdr](https://alexandrostzoumas.com/tools/herdr/).
 
-MIT licensed.
+Licensed under the [Apache License 2.0](LICENSE).
