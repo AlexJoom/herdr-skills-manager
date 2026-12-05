@@ -6,6 +6,9 @@ Keep one list of the skills you run on every project. For the project of the foc
 
 The animation uses a fictional project. [media/demo.mp4](media/demo.mp4) is the same animation in 1080p.
 
+If Skills Manager helps you, please star this repository. The [Herdr gallery](https://herdr.dev/gallery/?type=mods)
+sorts mods by stars, so a star helps other people find it.
+
 ## What it does
 
 - **Your pinned skills**: the skills you run often, one global list for all projects, each with a pin icon. Unpin skills and put them in order. When two or more skills come from the same plugin, they show as one group that you can open and close. The group row has its own Run button.

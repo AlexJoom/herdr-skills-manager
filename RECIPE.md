@@ -1,6 +1,6 @@
 # Skills Manager
 
-A dialog with the person's own global list of pinned skills, the ones they run often. For the project of the focused agent, each skill shows whether it ran there and when. One click tells the agent to run it.
+A dialog for your Claude Code skills: pin the skills you run often (your routine, such as lint, code review or a security audit) in one global list. For the project of the focused agent, each pinned skill shows if it ran there and when ("ran 3d ago", "never here"), from Claude Code's transcripts and history. One click sends its slash command to the agent. Codex and other agents get a plain prompt. Search all installed user, project and plugin skills, and pin or unpin them.
 
 ![Skills Manager](preview.png)
 

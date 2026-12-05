@@ -44,6 +44,19 @@ the person should see in Herdr goes out as a release, then it is installed from 
    Open the dialog (`herdr-app do mod.open --name skills-manager`), take `herdr-app shot`, look at it,
    and run the same command again to close it.
 
+## How people find the mod
+
+- The [Herdr gallery](https://herdr.dev/gallery/?type=mods) lists the mod because the repository has
+  the topic `herdr-mod`. It updates within one hour after a push.
+- The gallery card shows the name (the `# Skills Manager` heading of `RECIPE.md`) and `preview.png`. Its
+  blurb is the first paragraph of `RECIPE.md`, and the gallery cuts it at 500 characters.
+- The search only filters: a mod shows when the query is in its name, blurb or owner. The order comes
+  from the stars (Popular) or from the last push (New), not from the match.
+- So keep the words that people search for in the first paragraph of `RECIPE.md`: skills, pin, Claude
+  Code, routine, lint, code review, security audit, transcripts, history, slash command, Codex, prompt
+  and plugin. Keep it under 500 characters. Do not put other text before the first heading.
+- To see the live data, read `https://assets.herdr.dev/mods/index.json`.
+
 ## Good to know
 
 - You cannot click or type in Herdr. Say what you could not test, and ask the person to try it.
